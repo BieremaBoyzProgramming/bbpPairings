@@ -13,9 +13,10 @@ tournament. It attempts to implement rules specified in the FIDE handbook. It is
 not a full tournament manager, just an engine for computing the pairings.
 
 The program currently implements the 2025 rules for the Dutch system (the
-effective date for the rules was delayed to 2026). It also includes a flawed
-implementation of a previous version of the Burstein system. The implementation
-of the Burstein system has not been endorsed by FIDE. Finally, it implements the
+effective date for the rules was delayed to 2026). It also includes an
+implementation of the Burstein system, brought closer to C.04.4.2 (rules applied
+from 1 February 2026) on three points (see "Burstein system" below); it has not
+been endorsed by FIDE. Finally, it implements the
 Dubov system as specified in C.04.4.1 of the FIDE handbook and the Lim system
 as specified in C.04.4.3 (both with the rules applied from 1 February 2026).
 These implementations have not been endorsed by FIDE either; see the sections
@@ -40,16 +41,12 @@ extension of the TRF(x) format defined for JaVaFo. The rest of this section
 provides more info on how TRF(bx) extends TRF(x) and inferences performed while
 reading tournament files.
 
-The first extension may be viewed by some as a deviation from TRF(x). In JaVaFo,
-if no acceleration values are specified using XXA codes in the TRF(x), then the
-default is that there is no acceleration. This is appropriate for the Dutch
-system, and BBP Pairings matches this behavior. However, the rules for the
-Burstein system seem to define an acceleration system to be used by default for
-the Burstein system. Thus, if there are no XXA codes in a TRF(xb) to be paired
-using the Burstein system, BBP Pairings defaults to using the acceleration
-system defined in the Burstein system rules. To override this, simply include at
-least one XXA line, perhaps with an acceleration of 0.0, since if there are any
-XXA lines, BBP Pairings will not apply the default acceleration system.
+Earlier versions applied a default acceleration to the Burstein system when a
+TRF had no XXA code. The 2026 rules (C.04.4.2) define no such acceleration: they
+pair the first rounds with the Dutch system (Article 1.6) and only know the
+virtual points of an acceleration method chosen for the tournament (Article
+1.7.2). BBP Pairings therefore applies an acceleration only when XXA codes ask
+for one, as JaVaFo does, for every system.
 
 JaVaFo attempts to infer the point system used for the tournament (the number of
 points for wins and for draws) from the players' scores listed in the TRF. This
@@ -143,17 +140,11 @@ Checklist
 ---------
 The checklist format of BBP Pairings is similar to that used by JaVaFo. However,
 since the Burstein system does not take into account previous floaters, those
-columns have been removed. In their place are new columns for the Sonneborn-
-Berger scores, Buchholz scores, and Median scores.
+columns have been removed. In their place are new columns for the Buchholz and
+Sonneborn-Berger scores (the Index of Article 1.8.1, in that order).
 
-Note that the Buchholz scores and Median scores are each presented as two
-numbers. The "Buchholz tiebreak" refers to the score used to compare two players
-originating in the same scoregroup (assuming their SB scores are the same); it
-is the sum of the player's opponents' scores, with adjustments made for unplayed
-games. The "Buchholz score" is the product of the player's total score and her
-"Buchholz tiebreak". This is the value used to compare two players originating
-in different scoregroups (again, assuming their SB scores are the same). The
-"Median tiebreak" and "Median score" are defined analogously.
+The Buchholz is the sum of the player's opponents' scores, with adjustments made
+for unplayed games. In a seeding round the Dutch checklist is written instead.
 
 For the Dutch system, the column C2 indicates whether a given player is eligible
 for the pairing-allocated bye (Y if yes, N if no). The C14 and C16 columns
@@ -247,6 +238,30 @@ The rules leave a few points open; the engine makes the following choices:
   player is absent from it.
 - Players without a rating are treated as rated 0 (Article 1.1 requires the
   Chief Arbiter to assign one).
+
+Burstein system
+---------------
+The engine for the Burstein system (--burstein) follows C.04.4.2 of the FIDE
+handbook, approved by the Council on 28/10/2025 and applied from 1 February
+2026, on the following points:
+- Seeding rounds (Article 1.6): the first rounds, half the number of rounds
+  (XXR, rounded down) and at most four, are paired with the Dutch system. Without
+  XXR there is no seeding round. No acceleration is applied by default (see
+  "Tournament files").
+- Index (Article 1.8.1): the players of a bracket are ranked by Buchholz, then
+  Sonneborn-Berger, then TPN. Players' scores are not used in this order (note
+  to Article 1.8), so an incoming floater is ranked by its Index like the
+  resident players. The median Buchholz of earlier versions is gone.
+- Pairing-allocated bye (Article 3.1): among the players allowed by [C2]
+  (Article 2.1.2), the bye goes to the first one, by lowest score, then highest
+  number of games played, then lowest ranking, whose removal leaves a complete
+  pairing of the other players ([C4]).
+
+The rest of the engine predates the 2026 rules: unplayed games still count as
+draws in the opponents' scores and against a virtual opponent in the player's
+own Buchholz and Sonneborn-Berger, virtual points are still included in them
+(Article 1.7.2 says otherwise), and the bracket pairing is the weighted
+matching of earlier versions.
 
 Lim system
 ----------
