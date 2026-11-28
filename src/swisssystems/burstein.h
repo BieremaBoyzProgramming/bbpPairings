@@ -72,9 +72,20 @@ namespace swisssystems
       {
         return burstein::computeMatching(std::move(tournament), ostream);
       }
-      void updateAccelerations(tournament::Tournament &, tournament::round_index
-      ) const override;
+      // No default acceleration: C.04.4.2 (2026) knows only the virtual points
+      // of an acceleration method the tournament chooses (Article 1.7.2), and
+      // pairs its first rounds with the Dutch system instead (Article 1.6).
     };
+
+    /**
+     * The number of seeding rounds (Article 1.6.2): half the number of rounds
+     * (rounded down), at most four. Zero when the number of rounds is unknown.
+     */
+    constexpr tournament::round_index seedingRounds(
+      const tournament::round_index expectedRounds)
+    {
+      return expectedRounds / 2u < 4u ? expectedRounds / 2u : 4u;
+    }
   }
 }
 #endif

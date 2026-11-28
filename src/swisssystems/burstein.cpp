@@ -17,53 +17,15 @@
 
 #include "burstein.h"
 #include "common.h"
+#ifndef OMIT_DUTCH
+#include "dutch.h"
+#endif
 
 #ifndef OMIT_BURSTEIN
 namespace swisssystems
 {
   namespace burstein
   {
-    void BursteinInfo::updateAccelerations(
-      tournament::Tournament &tournament,
-      const tournament::round_index round_index
-    ) const
-    {
-      if (round_index < 2)
-      {
-        tournament::player_index rankBound{ };
-        for (
-          const tournament::player_index player_index : tournament.playersByRank
-        )
-        {
-          const tournament::Player &player = tournament.players[player_index];
-          if (!player.matches.size() || player.matches[0].participatedInPairing)
-          {
-            ++rankBound;
-          }
-        }
-
-        if (rankBound > 1u)
-        {
-          for (
-            const tournament::player_index player_index
-              : tournament.playersByRank)
-          {
-            tournament::Player &player = tournament.players[player_index];
-            player.accelerations.push_back(tournament.pointsForWin);
-            if (
-              !player.matches.size() || player.matches[0].participatedInPairing)
-            {
-              rankBound -= 2;
-              if (rankBound <= 1u)
-              {
-                break;
-              }
-            }
-          }
-        }
-      }
-    }
-
     namespace
     {
       using namespace detail;
@@ -274,10 +236,9 @@ namespace swisssystems
       points_product calculateBuchholzTiebreak(
         const tournament::Player &player,
         const tournament::Tournament &tournament,
-        const std::vector<adjusted_score> &adjustedScores,
-        const bool median = false)
+        const std::vector<adjusted_score> &adjustedScores)
       {
-        if (!player.isValid || (median && tournament.playedRounds <= 2))
+        if (!player.isValid)
         {
           return 0;
         }
@@ -306,10 +267,6 @@ namespace swisssystems
                         ::toString(tournament::maxPoints, 1)
                       + " points per draw."));
         }
-
-        adjusted_score min =
-          std::numeric_limits<adjusted_score>::max();
-        adjusted_score max{ };
 
         tournament::round_index roundIndex{ };
         for (const tournament::Match &match : player.matches)
@@ -372,9 +329,6 @@ namespace swisssystems
                           ::toString(tournament::maxPoints, 1)
                         + " points per match."));
           }
-          min = std::min(min, adjustment);
-          max = std::max(max, adjustment);
-
           virtualPoints += tournament.getPoints(player, match);
           if (
             virtualPoints < tournament.getPoints(player, match)
@@ -402,111 +356,42 @@ namespace swisssystems
           virtualPoints -= tournament.pointsForDraw;
           ++roundIndex;
         }
-        if (median)
-        {
-          result -= min;
-          result -= max;
-        }
         return result;
       }
 
       /**
-       * A class holding a player's accelerated score, rank index, and tiebreak
-       * scores, used to order the players within a scoregroup (including a
-       * floater from a higher scoregroup).
+       * A class holding a player's Index (Article 1.8.1) and rank index, used
+       * to order the players within a bracket (including floaters from a
+       * higher scoregroup).
        */
       struct MetricScores
       {
-        const tournament::points playerScore;
+        const points_product buchholz;
         const points_product sonnebornBerger;
-        const points_product buchholzTiebreak;
-        const points_product medianTiebreak;
         const tournament::player_index rankIndex;
 
         MetricScores(
             const tournament::Player &player,
             const tournament::Tournament &tournament,
             const std::vector<adjusted_score> &adjustedScores)
-          : playerScore(player.scoreWithAcceleration(tournament)),
+          : buchholz(
+              calculateBuchholzTiebreak(player, tournament, adjustedScores)),
             sonnebornBerger(
               calculateSonnebornBerger(player, tournament, adjustedScores)),
-            buchholzTiebreak(
-              calculateBuchholzTiebreak(player, tournament, adjustedScores)),
-            medianTiebreak(
-              calculateBuchholzTiebreak(player, tournament, adjustedScores, true
-              )
-            ),
             rankIndex(player.rankIndex)
-        {
-          if (
-            playerScore
-              && (buchholzScore() / playerScore < buchholzTiebreak
-                    || medianScore() / playerScore < medianTiebreak))
-          {
-            assert(
-              tournament.playedRounds > tournament::maxRounds
-                || tournament.pointsForWin > tournament::maxPoints
-                || tournament.pointsForDraw > tournament::maxPoints
-                || tournament.pointsForLoss > tournament::maxPoints
-                || tournament.pointsForForfeitLoss > tournament::maxPoints
-                || tournament.pointsForZeroPointBye > tournament::maxPoints
-                || tournament.pointsForPairingAllocatedBye
-                    > tournament::maxPoints
-                || playerScore > tournament::maxPoints);
-            throw tournament::BuildLimitExceededException(
-              playerScore > tournament::maxPoints
-                ? "This build does not support scores above "
-                    + utility::uintstringconversion
-                        ::toString(tournament::maxPoints, 1)
-                    + '.'
-                : "This build supports at most "
-                    + (tournament.playedRounds > tournament::maxRounds
-                        ? utility::uintstringconversion
-                              ::toString(tournament::maxRounds)
-                            + " rounds."
-                        : utility::uintstringconversion
-                              ::toString(tournament::maxPoints, 1)
-                            + " points per match."));
-          }
-        }
+        { }
 
         /**
-         * Compare two players in the same scoregroup (including a floater from
-         * a higher scoregroup).
+         * Compare two players in the same bracket (Article 1.8): Buchholz,
+         * then Sonneborn-Berger, then TPN in ascending order. "Players'
+         * scores are not used in the pairing ranking order" (note to 1.8), so
+         * an incoming floater is ranked by its Index like the residents.
          */
         bool operator<(const MetricScores &that) const
         {
           return
-            playerScore == that.playerScore
-              ? std::tie(
-                  sonnebornBerger,
-                  buchholzTiebreak,
-                  medianTiebreak,
-                  that.rankIndex
-                ) < std::tie(
-                      that.sonnebornBerger,
-                      that.buchholzTiebreak,
-                      that.medianTiebreak,
-                      rankIndex)
-              : std::make_tuple(
-                  sonnebornBerger,
-                  buchholzScore(),
-                  medianScore(),
-                  that.rankIndex
-                ) < std::make_tuple(
-                      that.sonnebornBerger,
-                      that.buchholzScore(),
-                      that.medianScore(),
-                      rankIndex);
-        }
-
-        points_product buchholzScore() const
-        {
-          return buchholzTiebreak * playerScore;
-        }
-        points_product medianScore() const
-        {
-          return medianTiebreak * playerScore;
+            std::tie(buchholz, sonnebornBerger, that.rankIndex)
+              < std::tie(that.buchholz, that.sonnebornBerger, rankIndex);
         }
       };
 
@@ -645,11 +530,8 @@ namespace swisssystems
         swisssystems::printChecklist(
           ostream,
           std::deque<std::string>{
+            "Buchholz",
             "Sonneborn-Berger",
-            "Buchholz score",
-            "Buchholz tiebreak",
-            "Median score",
-            "Median tiebreak",
             "Cur"
           },
           [&metricScores, &matching, bye, &tournament]
@@ -660,15 +542,9 @@ namespace swisssystems
               matching ? (*matching)[player.id] : nullptr;
             return std::deque<std::string>{
               utility::uintstringconversion
+                ::toString(metricScore.buchholz, 1),
+              utility::uintstringconversion
                 ::toString(metricScore.sonnebornBerger, 2),
-              utility::uintstringconversion
-                ::toString(metricScore.buchholzScore(), 2),
-              utility::uintstringconversion
-                ::toString(metricScore.buchholzTiebreak, 1),
-              utility::uintstringconversion
-                ::toString(metricScore.medianScore(), 2),
-              utility::uintstringconversion
-                ::toString(metricScore.medianTiebreak, 1),
               bye == &player ? "(bye)"
                 : opponent
                   ? '('
@@ -703,6 +579,19 @@ namespace swisssystems
       tournament::Tournament &&tournament,
       std::ostream *const ostream)
     {
+      // Article 1.6: the seeding rounds are paired with the FIDE (Dutch)
+      // System.
+      if (tournament.playedRounds < seedingRounds(tournament.expectedRounds))
+      {
+#ifndef OMIT_DUTCH
+        return dutch::computeMatching(std::move(tournament), ostream);
+#else
+        throw UnapplicableFeatureException(
+          "The seeding rounds of the Burstein system (Article 1.6) are paired "
+            "with the Dutch system, which is not included in this build.");
+#endif
+      }
+
       // Compute tiebreak scores for each player, and sort them into scoregroups
       // and within scoregroups.
       std::vector<const tournament::Player *> sortedPlayers;
@@ -769,20 +658,118 @@ namespace swisssystems
 
       std::list<Pairing> result;
 
-      // Choose the player to receive the bye, and add the bye to result. Do not
-      // include the bye player in the vector of vertices.
-      std::vector<const tournament::Player *>::iterator byeIterator;
+      // Choose the player to receive the bye (Article 3.1), and add the bye to
+      // result. Do not include the bye player in the vector of vertices.
+      // The position of the bye in sortedPlayers, to put it back for the
+      // checklist.
+      std::vector<const tournament::Player *>::difference_type byeIndex{ };
       const tournament::Player *bye{ };
       if (sortedPlayers.size() & 1u)
       {
-        auto playerIterator = sortedPlayers.end();
-        bool eligibleForBye;
-        do
+        // Article 3.1.1 ([C2]): the candidates. They are ranked by Articles
+        // 3.1.3 (lowest score), 3.1.4 (highest number of games played) and
+        // 3.1.5 (lowest ranking according to Article 1.8).
+        std::vector<tournament::player_index> candidates;
+        for (
+          tournament::player_index index = sortedPlayers.size();
+          index-- > 0u;)
         {
-          --playerIterator;
-          eligibleForBye = swisssystems::eligibleForByePre2025Rules(**playerIterator);
-        } while (playerIterator != sortedPlayers.begin() && !eligibleForBye);
-        if (!eligibleForBye)
+          if (eligibleForBye(*sortedPlayers[index], tournament))
+          {
+            candidates.push_back(index);
+          }
+        }
+        const auto playedGames =
+          [&tournament](const tournament::Player &player)
+          {
+            tournament::round_index games{ };
+            tournament::round_index roundIndex{ };
+            for (const tournament::Match &match : player.matches)
+            {
+              if (roundIndex++ >= tournament.playedRounds)
+              {
+                break;
+              }
+              games += match.gameWasPlayed;
+            }
+            return games;
+          };
+        std::stable_sort(
+          candidates.begin(),
+          candidates.end(),
+          [&](const tournament::player_index index0,
+              const tournament::player_index index1)
+          {
+            const tournament::Player &player0 = *sortedPlayers[index0];
+            const tournament::Player &player1 = *sortedPlayers[index1];
+            return
+              std::make_tuple(
+                  player0.scoreWithAcceleration(tournament),
+                  playedGames(player1))
+                < std::make_tuple(
+                    player1.scoreWithAcceleration(tournament),
+                    playedGames(player0));
+          });
+
+        // Article 3.1.2 ([C4]): the bye must allow a complete pairing of all
+        // the remaining players. Every pair weighs the same, the last vertex
+        // stands for the bye, and its edge to a candidate weighs a little more
+        // for a better ranked candidate, so a maximum weight matching is
+        // perfect whenever possible and gives the bye to the first candidate
+        // that allows it.
+        const tournament::player_index byeVertex = sortedPlayers.size();
+        matching_computer byeComputer(byeVertex + 1u, maxEdgeWeight);
+        for (
+          tournament::player_index index{ };
+          index <= byeVertex;
+          ++index)
+        {
+          byeComputer.addVertex();
+        }
+        for (
+          tournament::player_index index0{ };
+          index0 < byeVertex;
+          ++index0)
+        {
+          for (
+            tournament::player_index index1{ };
+            index1 < index0;
+            ++index1)
+          {
+            if (
+              computeEdgeWeight(
+                *sortedPlayers[index0],
+                *sortedPlayers[index1],
+                forbiddenPairs,
+                false,
+                false))
+            {
+              byeComputer.setEdgeWeight(index0, index1, compatibleMultiplier);
+            }
+          }
+        }
+        for (
+          tournament::player_index rank{ };
+          rank < candidates.size();
+          ++rank)
+        {
+          byeComputer.setEdgeWeight(
+            byeVertex,
+            candidates[rank],
+            compatibleMultiplier + (candidates.size() - rank));
+        }
+        byeComputer.computeMatching();
+        const std::vector<matching_computer::vertex_index> byeMatching =
+          byeComputer.getMatching();
+        bool perfect = true;
+        for (
+          tournament::player_index index{ };
+          index <= byeVertex;
+          ++index)
+        {
+          perfect = perfect && byeMatching[index] != index;
+        }
+        if (!perfect)
         {
           if (ostream)
           {
@@ -793,12 +780,16 @@ namespace swisssystems
               metricScores);
           }
           throw NoValidPairingException(
-            "No player is eligible for the pairing-allocated bye.");
+            candidates.empty()
+              ? "No player is eligible for the pairing-allocated bye."
+              : "No player can receive the pairing-allocated bye while "
+                  "allowing a complete pairing of the remaining players.");
         }
+        const auto playerIterator =
+          sortedPlayers.begin() + byeMatching[byeVertex];
         result.emplace_back((*playerIterator)->id, (*playerIterator)->id);
         bye = *playerIterator;
-        byeIterator = playerIterator;
-        ++byeIterator;
+        byeIndex = playerIterator - sortedPlayers.begin();
         sortedPlayers.erase(playerIterator);
       }
       /**
@@ -811,8 +802,7 @@ namespace swisssystems
 
       if (bye)
       {
-        sortedPlayers.insert(byeIterator, bye);
-        --byeIterator;
+        sortedPlayers.insert(sortedPlayers.begin() + byeIndex, bye);
       }
 
       matching_computer matchingComputer(vertexLabels.size(), maxEdgeWeight);
