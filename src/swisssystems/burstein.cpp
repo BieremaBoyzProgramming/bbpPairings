@@ -660,7 +660,9 @@ namespace swisssystems
 
       // Choose the player to receive the bye (Article 3.1), and add the bye to
       // result. Do not include the bye player in the vector of vertices.
-      std::vector<const tournament::Player *>::iterator byeIterator;
+      // The position of the bye in sortedPlayers, to put it back for the
+      // checklist.
+      std::vector<const tournament::Player *>::difference_type byeIndex{ };
       const tournament::Player *bye{ };
       if (sortedPlayers.size() & 1u)
       {
@@ -787,8 +789,7 @@ namespace swisssystems
           sortedPlayers.begin() + byeMatching[byeVertex];
         result.emplace_back((*playerIterator)->id, (*playerIterator)->id);
         bye = *playerIterator;
-        byeIterator = playerIterator;
-        ++byeIterator;
+        byeIndex = playerIterator - sortedPlayers.begin();
         sortedPlayers.erase(playerIterator);
       }
       /**
@@ -801,8 +802,7 @@ namespace swisssystems
 
       if (bye)
       {
-        sortedPlayers.insert(byeIterator, bye);
-        --byeIterator;
+        sortedPlayers.insert(sortedPlayers.begin() + byeIndex, bye);
       }
 
       matching_computer matchingComputer(vertexLabels.size(), maxEdgeWeight);
